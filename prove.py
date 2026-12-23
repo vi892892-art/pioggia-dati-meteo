@@ -21,6 +21,16 @@ class Prove(unittest.TestCase):
     def test_mai_peggiora(self):
         s.aggiorna(G, finto(2000, 1500)); s.aggiorna(G, finto(1800, 1500)); self.assertEqual(len(s.leggi(Path(self.t.name)/"2026-12-22.json.gz")["p"]), 2000)
         self.assertEqual(s.aggiorna(G, finto(2100, 1600)), ["2026-12-21", "2026-12-22"])
+    def test_regione_vuota(self):
+        def finta(con):
+            def f(funzione, g):
+                k = [f"n{i}" for i in range(1600)]+([f"s{i}" for i in range(90)] if con(g) else [])
+                return {x: {"n": "x", "net": "dpcn-sardegna" if x[0] == "s" else "dpcn-lazio", "lat": 40, "lon": 9} for x in k}, {x: 1.0 if funzione is s.pioggia else [1, 0, 2] for x in k}
+            return f
+        buco = dt.date(2026, 12, 18); s.aggiorna(G, finta(lambda g: g != buco)); f = Path(self.t.name)/f"{buco}.json.gz"
+        self.assertNotIn("dpcn-sardegna", s.per_rete(s.leggi(f)))
+        self.assertEqual(s.aggiorna(G, finta(lambda g: True)), [str(buco)]); self.assertEqual(s.per_rete(s.leggi(f))["dpcn-sardegna"], 90)
+        self.assertEqual(s.aggiorna(G, finta(lambda g: False)), []); self.assertEqual(s.per_rete(s.leggi(f))["dpcn-sardegna"], 90)
     def test_errore_di_rete(self):
         def rotto(*a): raise OSError("rete")
         self.assertEqual(s.aggiorna(G, rotto), []); self.assertEqual(self.file(), [])

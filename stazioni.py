@@ -1,7 +1,7 @@
 """Scarica da MeteoHub (Agenzia ItaliaMeteo, CC BY 4.0) pioggia e temperatura di ieri e dei giorni mancanti dell'ultima settimana.
 Senza accesso: MeteoHub apre a tutti gli ultimi giorni. Un file compresso per giorno in stazioni/, mai peggiorato da uno scarico parziale.
 Uso: python stazioni.py [oggi AAAA-MM-GG]"""
-import sys, json, gzip, time, datetime as dt, urllib.parse, urllib.request
+import sys, json, gzip, time, statistics, datetime as dt, urllib.parse, urllib.request
 from pathlib import Path
 from zoneinfo import ZoneInfo
 QUI = Path(__file__).resolve().parent; USCITA = QUI/"stazioni"; ROMA = ZoneInfo("Europe/Rome")
@@ -89,18 +89,39 @@ def scrivi(f, d):
     t = f.with_suffix(".tmp"); t.write_bytes(gzip.compress(json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode(), 9, mtime=0)); t.replace(f)
 
 
+def per_rete(d):
+    """Stazioni ufficiali di pioggia per rete regionale (dpcn-sardegna, dpcn-puglia...)."""
+    n = {}
+    for k in d["p"]:
+        r = d["staz"].get(k, {}).get("net") or ""
+        if r.startswith("dpcn-"): n[r] = n.get(r, 0)+1
+    return n
+
+
+def mancano(d, storia):
+    """Reti regionali quasi vuote: meno della metà della mediana dei giorni precedenti. In Italia possono esserci
+    3.700 stazioni e nessuna in Sardegna, come il 22 dicembre 2026: il totale nazionale non basta."""
+    prima, oggi = [per_rete(x) for x in storia], per_rete(d)
+    reti = {r for x in prima for r in x}; tipica = {r: statistics.median(x.get(r, 0) for x in prima) for r in reti}
+    return sorted(r for r, m in tipica.items() if m >= 5 and oggi.get(r, 0) < m/2)
+
+
 def aggiorna(oggi, scarica=italia):
-    """Restituisce i giorni cambiati. Un giorno con poche stazioni si scarta e si riprova al prossimo avvio."""
+    """Restituisce i giorni cambiati. Un giorno con poche stazioni si scarta e si riprova al prossimo avvio; un giorno con una
+    rete regionale quasi vuota si tiene, ma si richiede ancora finché MeteoHub lo lascia leggere (7 giorni)."""
     cambiati = []
     for k in range(7, 0, -1):
         g = oggi-dt.timedelta(days=k); f = USCITA/f"{g}.json.gz"; prima = leggi(f) if f.exists() else None
-        if prima and k > RIFAI: continue
+        storia = [leggi(x) for j in range(1, 15) if (x := USCITA/f"{g-dt.timedelta(days=j)}.json.gz").exists()]
+        if prima and k > RIFAI and not mancano(prima, storia): continue
         try: (sp, p), (st, t) = scarica(pioggia, g), scarica(temperatura, g)
         except Exception as e: print(g, "non scaricato:", type(e).__name__, flush=True); continue
-        if len(p) < MINIME or (prima and (len(p) < len(prima["p"]) or len(t) < len(prima["t"]))):
-            print(g, "scartato: stazioni", len(p), len(t), flush=True); continue
+        if len(p) < MINIME: print(g, "scartato: stazioni", len(p), len(t), flush=True); continue
+        # Si aggiunge a ciò che c'è già: uno scarico parziale non cancella una regione arrivata prima, e viceversa.
         d = {"giorno": str(g), "staz": {**st, **sp}, "p": p, "t": t}
-        if d != prima: scrivi(f, d); cambiati.append(str(g)); print(g, "pioggia", len(p), "temperatura", len(t), flush=True)
+        if prima: d = {"giorno": str(g), **{c: {**prima[c], **d[c]} for c in ("staz", "p", "t")}}
+        if (vuote := mancano(d, storia)): print(g, "incompleto, si riprova:", ", ".join(vuote), flush=True)
+        if d != prima: scrivi(f, d); cambiati.append(str(g)); print(g, "pioggia", len(d["p"]), "temperatura", len(d["t"]), flush=True)
     return cambiati
 
 

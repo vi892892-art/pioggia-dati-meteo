@@ -38,7 +38,8 @@ vuoti = np.array([sum(1 for k in d["p"] if k.startswith("dpcn")) for d in D]) < 
 def media(W, V): ok = ~np.isnan(V); n = np.where(ok, V, 0) @ W.T; q = ok @ W.T; return np.where(q > 0, n/np.where(q > 0, q, 1), np.nan)
 peso = lambda D: np.where(D <= 3600, 1/(D+4)**1.5, 0)
 a = np.flatnonzero(am); D_ = DSS[a].copy(); D_[D_ < .25] = np.inf; e = media(peso(D_[:, uff]), O[:, uff])
-V = O.copy(); V[:, a] = np.where((np.abs(O[:, a]-e) <= np.maximum(3, .5*e)) | vuoti[:, None], O[:, a], np.nan)
+# Un'amatoriale si confronta con le ufficiali entro 60 km. Dove quel giorno non ce n'è nessuna si tiene com'è, con qualità debole.
+V = O.copy(); V[:, a] = np.where((np.abs(O[:, a]-e) <= np.maximum(3, .5*e)) | vuoti[:, None] | np.isnan(e), O[:, a], np.nan)
 
 # ---------- quote e bosco a 0,005 gradi: ricavati da TINITALY 1.1 (INGV) e WorldCover 2021 (ESA), CC BY 4.0 ----------
 La0, La1, Lo0, Lo1 = 35, 48, 6, 19; H, L = (La1-La0)*FINE, (Lo1-Lo0)*FINE
