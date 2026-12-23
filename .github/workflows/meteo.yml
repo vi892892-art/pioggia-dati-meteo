@@ -1,6 +1,9 @@
 name: Meteo di ogni giorno
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/meteo.yml', '*.py', requisiti.txt]
   schedule:            # ora UTC, mai all'inizio dell'ora: GitHub può ritardare o saltare un avvio
     - cron: '23 4 * * *'
     - cron: '53 4 * * *'
@@ -49,7 +52,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add stazioni stato.json
+          git add stazioni
           git diff --cached --quiet || { git commit -m "Misure fino al $(ls stazioni | tail -1 | cut -c1-10)"; git push; }
       - if: steps.giro.outputs.pubblica == 'si'
         uses: actions/upload-pages-artifact@v4
@@ -57,3 +60,9 @@ jobs:
           path: uscita
       - if: steps.giro.outputs.pubblica == 'si'
         uses: actions/deploy-pages@v4
+      # Solo a pubblicazione riuscita: altrimenti il prossimo avvio riprova
+      - name: Segna il giorno come pubblicato
+        if: steps.giro.outputs.pubblica == 'si'
+        run: |
+          git add stato.json
+          git diff --cached --quiet || { git commit -m "Pubblicato $(date -u +%F)"; git push; }
