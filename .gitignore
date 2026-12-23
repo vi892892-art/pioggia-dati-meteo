@@ -1,0 +1,4 @@
+uscita/
+previsioni.npz
+__pycache__/
+*.tmp
