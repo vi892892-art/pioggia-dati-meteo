@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths: ['.github/workflows/meteo.yml', '*.py', requisiti.txt]
   schedule:            # ora UTC, mai all'inizio dell'ora: GitHub può ritardare o saltare un avvio
+    - cron: '17 22,23,0,1,2,3 * * *'   # ogni ora di notte: il 23 e 24 dicembre GitHub ha avviato con 5 ore o più di ritardo
     - cron: '23 4 * * *'
     - cron: '53 4 * * *'
     - cron: '38 5 * * *'

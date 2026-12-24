@@ -40,6 +40,8 @@ class Prove(unittest.TestCase):
         self.assertEqual(s.limiti(dt.date(2026, 8, 1))[0], dt.datetime(2026, 7, 31, 22))
     def test_pronto(self):
         self.assertTrue(ciclo.pronto({"misure": "2026-12-22", "previsioni": "2026-12-23"}, G)); self.assertFalse(ciclo.pronto({"misure": "2026-12-22", "previsioni": None}, G))
+    def test_troppo_presto(self):
+        self.assertTrue(ciclo.troppo_presto(0, lambda: False)); self.assertFalse(ciclo.troppo_presto(3, lambda: True)); self.assertFalse(ciclo.troppo_presto(6, lambda: False))
     def test_archivio(self):
         f = sorted(Path(s.QUI/"stazioni").glob("*.json.gz")); self.assertEqual(f[0].name[:10], "2026-08-01")
         d = s.leggi(f[-1]); self.assertGreater(len(d["p"]), s.MINIME); self.assertEqual(d["giorno"], f[-1].name[:10])
