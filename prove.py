@@ -2,7 +2,7 @@
 import datetime as dt, json, tempfile, unittest
 from pathlib import Path
 from unittest import mock
-import ciclo, sir, stazioni as s
+import ciclo, cumulate, sir, stazioni as s
 G = dt.date(2026, 12, 23)
 def finto(np_, nt):
     def f(funzione, g):
@@ -35,10 +35,10 @@ class Prove(unittest.TestCase):
         d = lambda n: {"staz": {f"t{i}": {"net": "sir-toscana"} for i in range(400)}, "p": {f"t{i}": 1.0 for i in range(n)}}
         self.assertEqual(s.mancano(d(42), [d(380), d(385), d(41)]), ["sir-toscana"]); self.assertEqual(s.mancano(d(370), [d(380), d(385), d(41)]), [])
     def test_sir_resta(self):
-        tosc = lambda g: ({"a0": {"n": "x", "net": "sir-toscana", "lat": 43, "lon": 11}}, {"a0": 25.6}); f = Path(self.t.name)/"2026-12-22.json.gz"
+        tosc = lambda g, fatte: ({"a0": {"n": "x", "net": "sir-toscana", "lat": 43, "lon": 11}}, {"a0": 25.6}); f = Path(self.t.name)/"2026-12-22.json.gz"
         s.aggiorna(G, finto(2000, 1500), tosc); self.assertEqual((s.leggi(f)["p"]["a0"], s.leggi(f)["sir"]), (25.6, ["a0"]))
-        def rotto(g): raise OSError("rete")
-        self.assertEqual(s.aggiorna(G, finto(2000, 1500), rotto), []); self.assertEqual(s.aggiorna(G+dt.timedelta(days=1), finto(2000, 1500), lambda g: ({}, {})), ["2026-12-23"])
+        def rotto(g, fatte): raise OSError("rete")
+        self.assertEqual(s.aggiorna(G, finto(2000, 1500), rotto), []); self.assertEqual(s.aggiorna(G+dt.timedelta(days=1), finto(2000, 1500), lambda g, fatte: ({}, {})), ["2026-12-23"])
         self.assertEqual(s.leggi(f)["p"]["a0"], 25.6)
     def test_sir_giorno(self):
         r = lambda n, passo=15, da=dt.datetime(2026, 12, 22): [(da+dt.timedelta(minutes=passo*(i+1)), .2) for i in range(n)]; g = dt.date(2026, 12, 22)
@@ -48,9 +48,26 @@ class Prove(unittest.TestCase):
         self.assertEqual(sir.letture('V[3] = new Array("73","24/12/2026 00.15","0.0","");V[6] = new Array("75","25/12/2026 00.00","0.2","0.2");'), [(dt.datetime(2026, 12, 24, 0, 15), 0.0), (dt.datetime(2026, 12, 25), .2)])
     def test_sir_ieri(self):
         ora = dt.datetime(2026, 12, 23, 3); r = [(dt.datetime(2026, 12, 22)+dt.timedelta(minutes=15*(i+1)), .1) for i in range(107)]; g = dt.date(2026, 12, 22)
-        _, v = sir.ieri(g, lambda c: r, ora); self.assertEqual((len(v), set(v.values())), (len(json.loads(sir.ELENCO.read_text(encoding="utf-8"))), {9.6}))
-        self.assertEqual(sir.ieri(dt.date(2026, 12, 21), lambda c: r, ora), ({}, {}))
-        with self.assertRaises(OSError): sir.ieri(g, lambda c: [], ora)
+        _, v = sir.ieri(g, (), lambda c: r, ora); self.assertEqual((len(v), set(v.values())), (len(json.loads(sir.ELENCO.read_text(encoding="utf-8"))), {9.6}))
+        self.assertEqual(sir.ieri(dt.date(2026, 12, 21), (), lambda c: r, ora), ({}, {}))
+        with self.assertRaises(OSError): sir.ieri(g, (), lambda c: [], ora)
+        chiavi = list(v); _, resto = sir.ieri(g, chiavi[:300], lambda c: r, ora); self.assertEqual(set(resto), set(chiavi[300:])); self.assertEqual(sir.ieri(g, chiavi, lambda c: 1/0, ora), ({}, {}))
+    def test_cumulate(self):
+        import numpy as np
+        from rasterio.io import MemoryFile
+        from rasterio.transform import from_origin
+        a = np.full((1233, 1341), 2.0, "float32"); a[:, 700:] = -9999
+        with MemoryFile() as m:
+            with m.open(driver="GTiff", width=1341, height=1233, count=1, dtype="float32", crs="EPSG:4326", transform=from_origin(5.6, 47.58, .01, .01), nodata=-9999) as r: r.write(a, 1)
+            tif = m.read()
+        elenco = {"Abruzzo": [(140, 100), (140, 140)], "Toscana": [(160, 90)]}       # 11,5 e 13,5 gradi est: il secondo cade nella parte vuota
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(cumulate, "USCITA", Path(t)):
+            self.assertEqual(cumulate.aggiorna(G, lambda g: tif, elenco), ["2026-12-22", "2026-12-21"]); self.assertEqual(cumulate.aggiorna(G, lambda g: tif, elenco), [])
+            def rotto(g): raise OSError("rete")
+            self.assertEqual(cumulate.aggiorna(G, rotto, elenco), [])
+            d = lambda n: {"staz": {f"t{i}": {"net": "sir-toscana"} for i in range(n)}, "p": {f"t{i}": 1.0 for i in range(n)}}
+            self.assertEqual(cumulate.per_giorno(["2026-12-20", "2026-12-21", "2026-12-22"], [d(0), d(42), d(380)], elenco), {1: {(140, 100): 2.0, (160, 90): 2.0}, 2: {(140, 100): 2.0}})
+            s.scrivi(s.USCITA/"2026-12-10.json.gz", {}); self.assertEqual(cumulate.aggiorna(G, lambda g: tif, elenco), ["2026-12-10"])   # un giorno mancante si recupera
     def test_errore_di_rete(self):
         def rotto(*a): raise OSError("rete")
         self.assertEqual(s.aggiorna(G, rotto), []); self.assertEqual(self.file(), [])

@@ -6,7 +6,7 @@ import sys, os, json, gzip, base64, hashlib, math, datetime as dt
 from pathlib import Path
 from zoneinfo import ZoneInfo
 QUI = Path(__file__).resolve().parent; BASE, STAZ, usc = QUI/"base", QUI/"stazioni", Path(sys.argv[1]).resolve(); usc.mkdir(parents=True, exist_ok=True)
-import numpy as np, rasterio
+import numpy as np, rasterio, cumulate
 from rasterio.transform import from_origin
 from rasterio.features import rasterize
 from shapely.geometry import Point, shape
@@ -18,6 +18,7 @@ F = {f.name[:10]: json.loads(gzip.decompress(f.read_bytes())) for f in sorted(ST
 G = [str(g0+dt.timedelta(days=k)) for k in range((g1-g0).days+1)]; buchi = [g for g in G if g not in F]   # un giorno mai arrivato resta mancante
 D = [F.get(g, {"staz": {}, "p": {}, "t": {}}) for g in G]
 if buchi: print("giorni mancanti", buchi)
+DPC = cumulate.per_giorno(G, D)          # Abruzzo sempre, Toscana nei giorni senza rete
 st = {}
 for d in D: st.update(d["staz"])
 S = [k for k in st if any(k in d["p"] or k in d["t"] for d in D)]; ix = {k: i for i, k in enumerate(S)}
@@ -85,7 +86,13 @@ for f in json.loads((BASE/"regioni.geojson").read_text(encoding="utf-8"))["featu
     if nome in CB: continue
     o, s, e_, n = geo.bounds; m = PASSO*1.2; amp = geo.buffer(m); i0, i1 = math.floor((s-m-ORIGINE[0])/PASSO), math.ceil((n+m-ORIGINE[0])/PASSO); j0, j1 = math.floor((o-m-ORIGINE[1])/PASSO), math.ceil((e_+m-ORIGINE[1])/PASSO)
     den = rasterize([(amp, 1)], out_shape=(i1-i0+1, j1-j0+1), transform=from_origin(ORIGINE[1]+(j0-.5)*PASSO, ORIGINE[0]+(i1+.5)*PASSO, PASSO, PASSO), dtype="uint8")[::-1]
-    I, J = np.nonzero(den); P = np.stack([ORIGINE[0]+(I+i0)*PASSO, ORIGINE[1]+(J+j0)*PASSO], 1); p, q, T, ET, z = stima(P); p, T, ET = (np.vstack(x) for x in zip((p, T, ET), previsioni(P, z)))
+    I, J = np.nonzero(den); P = np.stack([ORIGINE[0]+(I+i0)*PASSO, ORIGINE[1]+(J+j0)*PASSO], 1); p, q, T, ET, z = stima(P)
+    # Dove c'è la stima della Protezione civile si usa quella; la qualità non migliora oltre «debole» se le stazioni sono lontane.
+    posto = {(int(a)+i0, int(b)+j0): n_ for n_, (a, b) in enumerate(zip(I, J))}
+    for t, valori in DPC.items():
+        for ij, mm in valori.items():
+            if (n_ := posto.get(ij)) is not None: p[t, n_] = mm; q[t, n_] = min(q[t, n_], 1)
+    p, T, ET = (np.vstack(x) for x in zip((p, T, ET), previsioni(P, z)))
     R0, R1, C0, C1 = math.floor((La1-n)*FINE)-1, math.ceil((La1-s)*FINE)+1, math.floor((o-Lo0)*FINE)-1, math.ceil((e_-Lo0)*FINE)+1
     sel = [k for k in np.flatnonzero((~np.isnan(O)).any(0)) if geo.intersects(Point(X[k, 1], X[k, 0]))]
     # quota e bosco solo dentro la regione: fuori -32768 e 255, cosi' al confine non si leggono i dati di un'altra

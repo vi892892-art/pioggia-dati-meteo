@@ -3,7 +3,7 @@ Uso: python ciclo.py <cartella di uscita> [--se-serve]
 Con --se-serve esce subito se i dati di oggi sono già pronti. Scrive «pubblica=si» in GITHUB_OUTPUT solo dopo un calcolo riuscito."""
 import sys, os, json, hashlib, subprocess, urllib.request, datetime as dt
 from pathlib import Path
-import stazioni
+import cumulate, stazioni
 QUI = Path(__file__).resolve().parent; STATO = QUI/"stato.json"
 
 
@@ -31,6 +31,8 @@ def main():
     if "--se-serve" in sys.argv and pronto(stato, oggi): print("dati di oggi già pronti"); return
     if "--se-serve" in sys.argv and troppo_presto(dt.datetime.now(stazioni.ROMA).hour, lambda: corsa_uscita(oggi)): print("previsioni di oggi non ancora uscite: ci pensa il prossimo avvio"); return
     cambiati = stazioni.aggiorna(oggi)
+    try: cambiati += cumulate.aggiorna(oggi)
+    except Exception as e: print("Protezione civile saltata:", type(e).__name__)
     ultimo = dt.date.fromisoformat(max(f.name[:10] for f in (QUI/"stazioni").glob("*.json.gz")))
     parte, npz = ultimo+dt.timedelta(days=1), uscita.parent/"previsioni.npz"; npz.unlink(missing_ok=True)
     try: subprocess.run([sys.executable, "-W", "ignore", str(QUI/"previsioni.py"), str(parte), str(npz)], check=True, timeout=1500)
