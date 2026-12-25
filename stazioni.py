@@ -132,7 +132,7 @@ def aggiorna(oggi, scarica=italia, toscana=sir.ieri):
         # Si aggiunge a ciò che c'è già: uno scarico parziale non cancella una regione arrivata prima, e viceversa.
         d = {"giorno": str(g), "staz": {**st, **sp}, "p": p, "t": t}
         if k == 1:                       # il SIR pubblica i quarti d'ora solo da ieri
-            try: ss, ps = toscana(g)
+            try: ss, ps = toscana(g, (prima or {}).get("sir", []))
             except Exception as e: print(g, "SIR Toscana non disponibile:", type(e).__name__, flush=True); ss, ps = {}, {}
             if ps: d["staz"] = {**ss, **d["staz"]}; d["p"] = {**p, **ps}; d["sir"] = sorted(ps)
         if prima: d = unisci(prima, d)
