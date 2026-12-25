@@ -1,9 +1,11 @@
 """Scarica da MeteoHub (Agenzia ItaliaMeteo, CC BY 4.0) pioggia e temperatura di ieri e dei giorni mancanti dell'ultima settimana.
 Senza accesso: MeteoHub apre a tutti gli ultimi giorni. Un file compresso per giorno in stazioni/, mai peggiorato da uno scarico parziale.
+In Toscana la pioggia di ieri viene dal Servizio idrologico regionale (sir.py), quando risponde.
 Uso: python stazioni.py [oggi AAAA-MM-GG]"""
 import sys, json, gzip, time, statistics, datetime as dt, urllib.parse, urllib.request
 from pathlib import Path
 from zoneinfo import ZoneInfo
+import sir
 QUI = Path(__file__).resolve().parent; USCITA = QUI/"stazioni"; ROMA = ZoneInfo("Europe/Rome")
 MH = "https://meteohub.agenziaitaliameteo.it/api/observations"
 MINIME, RIFAI = 1500, 2          # stazioni di pioggia perché un giorno sia valido; ultimi giorni riscaricati per i dati in ritardo
@@ -90,11 +92,11 @@ def scrivi(f, d):
 
 
 def per_rete(d):
-    """Stazioni ufficiali di pioggia per rete regionale (dpcn-sardegna, dpcn-puglia...)."""
+    """Stazioni ufficiali di pioggia per rete (dpcn-sardegna, sir-toscana, arpafvg...): tutte tranne le amatoriali."""
     n = {}
     for k in d["p"]:
         r = d["staz"].get(k, {}).get("net") or ""
-        if r.startswith("dpcn-"): n[r] = n.get(r, 0)+1
+        if r and r != "mnw": n[r] = n.get(r, 0)+1
     return n
 
 
@@ -106,7 +108,17 @@ def mancano(d, storia):
     return sorted(r for r, m in tipica.items() if m >= 5 and oggi.get(r, 0) < m/2)
 
 
-def aggiorna(oggi, scarica=italia):
+def unisci(prima, d):
+    """Aggiunge lo scarico nuovo a quello già salvato. Le letture del SIR, elencate in «sir», non si sostituiscono con quelle di
+    MeteoHub, che in Toscana salta spesso delle mezz'ore e quindi misura meno pioggia."""
+    u = {"giorno": d["giorno"], **{c: {**prima[c], **d[c]} for c in ("staz", "p", "t")}}
+    vecchie, nuove = prima.get("sir", []), d.get("sir", [])
+    u["p"].update({k: prima["p"][k] for k in vecchie if k not in nuove})
+    if vecchie or nuove: u["sir"] = sorted({*vecchie, *nuove})
+    return u
+
+
+def aggiorna(oggi, scarica=italia, toscana=sir.ieri):
     """Restituisce i giorni cambiati. Un giorno con poche stazioni si scarta e si riprova al prossimo avvio; un giorno con una
     rete regionale quasi vuota si tiene, ma si richiede ancora finché MeteoHub lo lascia leggere (7 giorni)."""
     cambiati = []
@@ -119,7 +131,11 @@ def aggiorna(oggi, scarica=italia):
         if len(p) < MINIME: print(g, "scartato: stazioni", len(p), len(t), flush=True); continue
         # Si aggiunge a ciò che c'è già: uno scarico parziale non cancella una regione arrivata prima, e viceversa.
         d = {"giorno": str(g), "staz": {**st, **sp}, "p": p, "t": t}
-        if prima: d = {"giorno": str(g), **{c: {**prima[c], **d[c]} for c in ("staz", "p", "t")}}
+        if k == 1:                       # il SIR pubblica i quarti d'ora solo da ieri
+            try: ss, ps = toscana(g)
+            except Exception as e: print(g, "SIR Toscana non disponibile:", type(e).__name__, flush=True); ss, ps = {}, {}
+            if ps: d["staz"] = {**ss, **d["staz"]}; d["p"] = {**p, **ps}; d["sir"] = sorted(ps)
+        if prima: d = unisci(prima, d)
         if (vuote := mancano(d, storia)): print(g, "incompleto, si riprova:", ", ".join(vuote), flush=True)
         if d != prima: scrivi(f, d); cambiati.append(str(g)); print(g, "pioggia", len(d["p"]), "temperatura", len(d["t"]), flush=True)
     return cambiati
