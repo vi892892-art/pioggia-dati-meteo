@@ -22,7 +22,7 @@ DPC = cumulate.per_giorno(G, D)          # Abruzzo sempre, Toscana nei giorni se
 st = {}
 for d in D: st.update(d["staz"])
 S = [k for k in st if any(k in d["p"] or k in d["t"] for d in D)]; ix = {k: i for i, k in enumerate(S)}
-X = np.array([[st[k]["lat"], st[k]["lon"]] for k in S], float); am = np.array([st[k].get("net") == "mnw" for k in S]); uff = ~am
+X = np.array([[st[k]["lat"], st[k]["lon"]] for k in S], float); am = np.array([k.startswith("mnw_") for k in S]); uff = ~am   # la rete dalla chiave: chi l'ultimo giorno ha dato solo la temperatura non ha «net» e passerebbe per ufficiale
 O = np.full((len(G), len(S)), np.nan); TT = np.full((3, len(G), len(S)), np.nan)
 for i, d in enumerate(D):
     for k, v in d["p"].items():

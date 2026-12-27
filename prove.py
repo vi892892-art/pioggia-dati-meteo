@@ -82,4 +82,11 @@ class Prove(unittest.TestCase):
     def test_archivio(self):
         f = sorted(Path(s.QUI/"stazioni").glob("*.json.gz")); self.assertEqual(f[0].name[:10], "2026-08-01")
         d = s.leggi(f[-1]); self.assertGreater(len(d["p"]), s.MINIME); self.assertEqual(d["giorno"], f[-1].name[:10])
+class Reti(unittest.TestCase):
+    def test_amatoriale_con_sola_temperatura_l_ultimo_giorno(self):
+        """La riga vera di calcola.py, eseguita su stazioni finte: senza «net» un'amatoriale resta amatoriale."""
+        import numpy as np
+        riga = next(r for r in (s.QUI/"calcola.py").read_text(encoding="utf-8").splitlines() if "uff = ~am" in r); riga = riga[riga.index("am = np.array"):]
+        st = {"mnw_1_1": {"net": "mnw"}, "mnw_2_2": {}, "dpcn-campania_3_3": {}, "dpcn-campania_4_4": {"net": "dpcn-campania"}}; g = {"np": np, "st": st, "S": list(st)}; exec(riga, g)
+        self.assertEqual(g["am"].tolist(), [True, True, False, False]); self.assertEqual(g["uff"].tolist(), [False, False, True, True])
 unittest.main(verbosity=1)
